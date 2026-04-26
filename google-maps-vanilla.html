@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Google Maps Places - Grocery Affordability</title>
+  <style>
+    #map {
+      height: 100vh;
+      width: 100%;
+    }
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      font-family: Arial, sans-serif;
+    }
+    
+    /* Search Bar Styling */
+    .search-container {
+      position: absolute;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 5;
+      background-color: #fff;
+      padding: 10px 15px;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .search-container input {
+      width: 300px;
+      padding: 10px;
+      font-size: 16px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      outline: none;
+    }
+    .search-container input:focus {
+      border-color: #2563eb;
+    }
+
+    /* Filters Control Panel Styling */
+    .filters-container {
+      position: absolute;
+      top: 80px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 5;
+      background-color: #fff;
+      padding: 15px;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+      display: flex;
+      gap: 30px;
+    }
+    .filter-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .filter-group strong {
+      font-size: 14px;
+      color: #333;
+      margin-bottom: 2px;
+    }
+    .filter-group label {
+      font-size: 13px;
+      color: #444;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+    .slider-wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+    }
+    #sliderLabel {
+      font-size: 13px;
+      font-weight: bold;
+      color: #2563eb;
+    }
+    
+    /* Legend Styling */
+    .legend {
+      background: #222;
+      color: #fff;
+      padding: 10px;
+      margin: 10px;
+      border: 1px solid #444;
+      border-radius: 5px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+      font-size: 14px;
+    }
+    .legend h3 {
+      margin: 0 0 10px 0;
+      font-size: 16px;
+      color: #eee;
+    }
+    .legend div {
+      display: flex;
+      align-items: center;
+      margin-bottom: 5px;
+    }
+    .legend img {
+      margin-right: 8px;
+      width: 20px;
+    }
+  </style>
+</head>
+<body>
+  
+  <div class="search-container">
+    <strong>📍 Location:</strong>
+    <input type="text" id="citySearch" placeholder="Search for any city (e.g. Brooklyn, NY)..." />
+  </div>
+
+  <div class="filters-container">
+    <div class="filter-group">
+      <strong>Max Expensiveness:</strong>
+      <div class="slider-wrapper">
+        <span id="sliderLabel">$$$$ (All)</span>
+        <input type="range" id="priceSlider" min="1" max="4" value="4">
+      </div>
+      <span style="font-size: 11px; color: #888; margin-top: 5px; text-align: center;">(Unknown prices are always shown)</span>
+    </div>
+    
+    <div class="filter-group">
+      <strong>Store Types:</strong>
+      <label><input type="checkbox" id="checkSupermarket" checked> Supermarkets</label>
+      <label><input type="checkbox" id="checkWalmart" checked> Walmart</label>
+      <label><input type="checkbox" id="checkTarget" checked> Target</label>
+      <label><input type="checkbox" id="checkSamsClub" checked> Sam's Club</label>
+    </div>
+  </div>
+
+  <div id="map"></div>
+
+  <script>
+    let map;
+    let service;
+    let infowindow;
+    let markers = []; // Now stores objects: { marker, priceLevel, storeType }
+    let processedPlaceIds = new Set(); // Track unique places
+
+    // Dark Mode Map Style
+    const darkModeStyle = [
+      { elementType: "geometry", stylers: [{ color: "#242f3e" }] },
+      { elementType: "labels.text.stroke", stylers: [{ color: "#242f3e" }] },
+      { elementType: "labels.text.fill", stylers: [{ color: "#746855" }] },
+      {
+        featureType: "administrative.locality",
+        elementType: "labels.text.fill",
+        stylers: [{ color: "#d59563" }],
+      },
+      {
+        featureType: "poi",
+        elementType: "labels.text.fill",
+        stylers: [{ color: "#d59563" }],
+      },
+      {
+        featureType: "poi.park",
+        elementType: "geometry",
+        stylers: [{ color: "#263c3f" }],
+      },
+      {
+        featureType: "poi.park",
+        elementType: "labels.text.fill",
+        stylers: [{ color: "#6b9a76" }],
+      },
+      {
+        featureType: "road",
+        elementType: "geometry",
+        stylers: [{ color: "#38414e" }],
+      },
+      {
+        featureType: "road",
+        elementType: "geometry.stroke",
+        stylers: [{ color: "#212a37" }],
+      },
+      {
+        featureType: "road",
+        elementType: "labels.text.fill",
+        stylers: [{ color: "#9ca5b3" }],
+      },
+      {
+        featureType: "road.highway",
+        elementType: "geometry",
+        stylers: [{ color: "#746855" }],
+      },
+      {
+        featureType: "road.highway",
+        elementType: "geometry.stroke",
+        stylers: [{ color: "#1f2835" }],
+      },
+      {
+        featureType: "road.highway",
+        elementType: "labels.text.fill",
+        stylers: [{ color: "#f3d19c" }],
+      },
+      {
+        featureType: "water",
+        elementType: "geometry",
+        stylers: [{ color: "#17263c" }],
+      },
+      {
+        featureType: "water",
+        elementType: "labels.text.fill",
+        stylers: [{ color: "#515c6d" }],
+      },
+      {
+        featureType: "water",
+        elementType: "labels.text.stroke",
+        stylers: [{ color: "#17263c" }],
+      },
+    ];
+
+    // Initialize Map
+    function initMap() {
+      const centerLocation = new google.maps.LatLng(35.2271, -80.8431); // Charlotte Default
+      infowindow = new google.maps.InfoWindow();
+
+      map = new google.maps.Map(document.getElementById("map"), {
+        center: centerLocation,
+        zoom: 13,
+        styles: darkModeStyle, 
+        disableDefaultUI: false,
+      });
+
+      service = new google.maps.places.PlacesService(map);
+
+      // Fetch initial data
+      fetchAllGroceries(centerLocation);
+
+      // Refresh data when the user drags the map
+      map.addListener("dragend", () => {
+        clearMarkers();
+        processedPlaceIds.clear();
+        fetchAllGroceries(map.getCenter());
+      });
+      
+      // Add Legend
+      const legend = document.createElement('div');
+      legend.className = 'legend';
+      legend.innerHTML = `
+        <h3>Affordability</h3>
+        <div><img src="http://maps.google.com/mapfiles/ms/icons/green-dot.png"> Affordable</div>
+        <div><img src="http://maps.google.com/mapfiles/ms/icons/yellow-dot.png"> Moderate</div>
+        <div><img src="http://maps.google.com/mapfiles/ms/icons/red-dot.png"> Expensive</div>
+        <div><img src="http://maps.google.com/mapfiles/ms/icons/blue-dot.png"> Unknown</div>
+      `;
+      map.controls[google.maps.ControlPosition.RIGHT_BOTTOM].push(legend);
+
+      initAutocomplete();
+      initUIListeners();
+    }
+
+    // Bind Event Listeners to our new UI Filters
+    function initUIListeners() {
+      // Slider Listener
+      document.getElementById('priceSlider').addEventListener('input', (e) => {
+        const val = e.target.value;
+        const labels = { "1": "$ (Affordable)", "2": "$$ (Moderate)", "3": "$$$ (Expensive)", "4": "$$$$ (All)" };
+        document.getElementById('sliderLabel').innerText = labels[val];
+        applyFilters();
+      });
+
+      // Checkbox Listeners
+      document.getElementById('checkSupermarket').addEventListener('change', applyFilters);
+      document.getElementById('checkWalmart').addEventListener('change', applyFilters);
+      document.getElementById('checkTarget').addEventListener('change', applyFilters);
+      document.getElementById('checkSamsClub').addEventListener('change', applyFilters);
+    }
+
+    // The core filtering engine that determines marker visibility
+    function applyFilters() {
+      const maxPrice = parseInt(document.getElementById('priceSlider').value, 10);
+      
+      const typeMap = {
+        'supermarket': document.getElementById('checkSupermarket').checked,
+        'walmart': document.getElementById('checkWalmart').checked,
+        'target': document.getElementById('checkTarget').checked,
+        'samsclub': document.getElementById('checkSamsClub').checked
+      };
+
+      markers.forEach(obj => {
+        // Price Filter (Treat 0 / Unknown as always passing so they don't disappear)
+        const pricePass = (obj.priceLevel === 0) || (obj.priceLevel <= maxPrice);
+        
+        // Type Filter
+        const typePass = typeMap[obj.storeType];
+
+        if (pricePass && typePass) {
+          obj.marker.setMap(map);
+        } else {
+          obj.marker.setMap(null); // Hide marker
+        }
+      });
+    }
+
+    // Autocomplete Search Bar
+    function initAutocomplete() {
+      const input = document.getElementById("citySearch");
+      const autocomplete = new google.maps.places.Autocomplete(input, { types: ["(cities)"] });
+      autocomplete.bindTo("bounds", map);
+
+      autocomplete.addListener("place_changed", () => {
+        infowindow.close();
+        const place = autocomplete.getPlace();
+
+        if (!place.geometry || !place.geometry.location) return;
+
+        clearMarkers();
+        processedPlaceIds.clear();
+
+        map.setCenter(place.geometry.location);
+        map.setZoom(13);
+
+        fetchAllGroceries(place.geometry.location);
+      });
+    }
+
+    // Clears physical markers and empties the tracking arrays
+    function clearMarkers() {
+      for (let i = 0; i < markers.length; i++) {
+        markers[i].marker.setMap(null);
+      }
+      markers = [];
+    }
+
+    // Wrapper to launch multiple targeted searches concurrently, tagging each with a type
+    function fetchAllGroceries(location) {
+      executeSearch(location, 'grocery_or_supermarket', 'grocery store supermarket', 'supermarket');
+      executeSearch(location, 'department_store', 'Walmart', 'walmart');
+      executeSearch(location, 'department_store', 'Target', 'target');
+      executeSearch(location, '', "Sam's Club", 'samsclub');
+    }
+
+    // Search Execution Engine
+    function executeSearch(location, placeType, keywordStr, storeTypeTag) {
+      const request = {
+        location: location,
+        radius: 5000,
+      };
+      
+      if (placeType) request.type = placeType;
+      if (keywordStr) request.keyword = keywordStr;
+
+      service.nearbySearch(request, (results, status) => {
+        if (status === google.maps.places.PlacesServiceStatus.OK && results) {
+          for (let i = 0; i < results.length; i++) {
+            const place = results[i];
+
+            if (processedPlaceIds.has(place.place_id)) continue;
+
+            let isValid = true;
+            const types = place.types || [];
+            const nameLower = place.name.toLowerCase();
+
+            const isGasStation = types.includes('gas_station');
+            const isMiniMart = nameLower.includes('gas') || nameLower.includes('convenience');
+
+            if (isGasStation || isMiniMart) isValid = false;
+
+            if (keywordStr === 'Walmart' && !nameLower.includes('walmart')) isValid = false;
+            if (keywordStr === 'Target' && !nameLower.includes('target')) isValid = false;
+            if (keywordStr === "Sam's Club" && !nameLower.includes("sam's club")) isValid = false;
+
+            if (isValid) {
+              processedPlaceIds.add(place.place_id);
+              createMarker(place, storeTypeTag);
+            }
+          }
+        }
+      });
+    }
+
+    // Create Markers
+    function createMarker(place, storeTypeTag) {
+      if (!place.geometry || !place.geometry.location) return;
+
+      let affordabilityLabel = "Unknown affordability";
+      let iconUrl = "http://maps.google.com/mapfiles/ms/icons/blue-dot.png"; 
+      let numericalPriceLevel = 0; // 0 represents unknown
+      
+      if (place.price_level !== undefined) {
+        numericalPriceLevel = place.price_level;
+        if (place.price_level <= 1) {
+          affordabilityLabel = "Affordable ($)";
+          iconUrl = "http://maps.google.com/mapfiles/ms/icons/green-dot.png";
+        } else if (place.price_level === 2) {
+          affordabilityLabel = "Moderate ($$)";
+          iconUrl = "http://maps.google.com/mapfiles/ms/icons/yellow-dot.png";
+        } else if (place.price_level >= 3) {
+          affordabilityLabel = "Expensive ($$$+)";
+          iconUrl = "http://maps.google.com/mapfiles/ms/icons/red-dot.png";
+        }
+      }
+
+      const markerInstance = new google.maps.Marker({
+        map,
+        position: place.geometry.location,
+        title: place.name,
+        icon: iconUrl 
+      });
+
+      // Track the marker for our filtering engine
+      markers.push({
+        marker: markerInstance,
+        priceLevel: numericalPriceLevel,
+        storeType: storeTypeTag
+      });
+
+      // Immediately apply filters so newly fetched markers respect current UI states
+      applyFilters();
+
+      google.maps.event.addListener(markerInstance, "click", () => {
+        const content = `
+          <div style="padding: 5px; max-width: 200px; color: #333;">
+            <h3 style="margin: 0 0 8px 0; font-size: 16px;">${place.name}</h3>
+            <p style="margin: 0; color: #444;">
+              <strong>Affordability:</strong> ${affordabilityLabel}
+            </p>
+            ${place.rating ? `<p style="margin: 5px 0 0 0; color: #444;"><strong>Rating:</strong> ${place.rating} ⭐ (${place.user_ratings_total} reviews)</p>` : ''}
+          </div>
+        `;
+        infowindow.setContent(content);
+        infowindow.open(map, markerInstance);
+      });
+    }
+  </script>
+  
+  <script src="https://maps.googleapis.com/maps/api/js?key=YOUR_API_KEY_HERE&libraries=places&callback=initMap" async defer></script>
+</body>
+</html>
